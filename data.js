@@ -131,8 +131,19 @@ async function loadSymbol(api, code, now = Date.now() / 1000, tv = '') {
     h1 = merge(await candles(api, code, 3600, 2000, first - 1), h1);
     if (h1[0][0] >= first) c.full = true;
   }
-  fs.writeFileSync(file, JSON.stringify({ h1, full: c.full }));
-  const m15 = await candles(api, code, 900, 400);
+  // 15m history (the 4H setup's entry timeframe) is kept the same way: the last 6000 candles (about 2 months, the
+  // same length the 4H setup was backtested on), filled in one older page per run
+  const m15all = (list) => [...new Map(list.flat().filter(b => b[0] % 900 === 0).map(b => [b[0], b])).values()].sort((a, b) => a[0] - b[0]);
+  let m15c = m15all([c.m15 || []]);
+  m15c = m15all([m15c, await candles(api, code, 900, m15c.length ? 200 : 2000)]);
+  if (m15c.length && m15c.length < 6000 && !c.m15full) {
+    const first = m15c[0][0];
+    m15c = m15all([await candles(api, code, 900, 2000, first - 1), m15c]);
+    if (m15c[0][0] >= first) c.m15full = true;
+  }
+  m15c = m15c.slice(-6000);
+  fs.writeFileSync(file, JSON.stringify({ h1, full: c.full, m15: m15c, m15full: c.m15full || false }));
+  const m15 = m15c;
   const m5 = await candles(api, code, 300, 300);
   const closed = (b, s) => b.filter(x => x[0] + s <= now).sort((a, b) => a[0] - b[0]);
   const h1c = closed(h1, 3600);
@@ -148,6 +159,7 @@ async function loadSymbol(api, code, now = Date.now() / 1000, tv = '') {
   bars['4H'] = bars['4H'].filter(b => key(now, '240') !== b[0]);
   bars['4H'] = bars['4H'].slice(-3800); bars['1H'] = bars['1H'].slice(-6300);   // same history length as TradingView
   bars.live = m5;                                   // includes the forming 5m candle (live price)
+  bars.m15full = m15.length >= 5000 || !!c.m15full;
   bars.full = c.full;
   return bars;
 }
