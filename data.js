@@ -41,7 +41,14 @@ function aggregate(h1, tf) {
   return out;
 }
 
-function connect() {
+// Deriv's server sometimes refuses a connection for a minute or two: try 3 times (wait 5 s, then 15 s) before giving up
+async function connect() {
+  for (let k = 0; ; k++) {
+    try { return await connect1(); }
+    catch (e) { if (k >= 2) throw e; await new Promise(r => setTimeout(r, k === 0 ? 5000 : 15000)); }
+  }
+}
+function connect1() {
   return new Promise((res, rej) => {
     const ws = new WebSocket(WS_URL); const waiting = new Map(); let id = 0;
     ws.onopen = () => res({
