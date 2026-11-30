@@ -1,16 +1,11 @@
-"""Python copy of the POI v2 Pine strategy, run on the saved candle data.
-Bars: [time, open, high, low, close]. Chart (entry) TF = 15m."""
+"""Entry engine of the POI strategy - the SAME code as the backtest (poi_engine_y.py) that gave the tested results.
+The alert program gives it the candles; it returns the trades, the signal waiting on the last candle, and the open trade.
+Bars: [time, open, high, low, close]."""
 import json, bisect, math
 
-DATA = '/home/claude/data/deriv_candles_2026-11-25.json'
-SPREAD = {'VOLATILITY_75_INDEX': 15.78, 'VOLATILITY_75_1S_INDEX': 1.22, 'VOLATILITY_25_INDEX': 0.331,
-          'VOLATILITY_50_INDEX': 0.0130, 'VOLATILITY_10_INDEX': 0.188, 'VOLATILITY_10_1S_INDEX': 0.38,
-          'VOLATILITY_30_1S_INDEX': 0.786}
-_cache = None
+SPREAD = {}
+_cache = {}
 def load():
-    global _cache
-    if _cache is None:
-        _cache = json.load(open(DATA))['data']
     return _cache
 
 def atr_rma(bars, n=14):
@@ -79,12 +74,11 @@ def map_htf(ltf, htf):
 
 P = dict(hPiv=3, maxZ=3, useZones=True, useLines=True, use2=True, lPivL=1, lPiv=2, maxWait=48, farR=0.5, minRR=1.0,
          invK=0.25, wTolK=0.3, rngK=0.5, strict=True, wBlock=True, oneUse=False, sigMode=0, partMode=0,
-         maFilter=None, alertMode=False, reclaim=False, maxTouch=0, maxAgeD=0, minZW=0, nearAlways=False, ltfInv=False, ltfK=0.0, ltfN=1, ltfAny=False, bosZone=False, tpCap=None, maxRR=None, beR=None, maxRet=None, ent='15', tA='240', tB='1D', tW='1W', warm=False)
+         maFilter=None, reclaim=False, maxTouch=0, maxAgeD=0, minZW=0, nearAlways=False, ltfInv=False, ltfK=0.0, ltfN=1, ltfAny=False, bosZone=False, tpCap=None, maxRR=None, beR=None, maxRet=None, ent='15', tA='240', tB='1D', tW='1W', warm=False)
 
-def run(sym, data=None, **over):
+def run(sym, **over):
     p = dict(P); p.update(over)
-    D = data if data is not None else load()[sym]; sp = SPREAD.get(sym, 0.0)
-    events = []
+    D = load()[sym]; sp = SPREAD[sym]
     b15 = D[p['ent']]; b4 = D[p['tA']]; bD = D[p['tB']]; bW = D[p['tW']]; b1 = D.get('60')
     if p['warm']:
         pre = [b for b in D[p['warm']] if b[0] < b15[0][0]]
@@ -370,7 +364,6 @@ def run(sym, data=None, **over):
                             arm = dict(dir=-1, src='line', zid=None)
                 if arm['dir'] != 0:
                     arm.update(bar=i, time=t, ext=l if arm['dir'] == 1 else h, struct=False, sw='')
-                    if p['alertMode']: events.append(dict(kind='watch', t=t, dir=arm['dir'], arm=dict(arm), trend=tr, lastHi=S['lastHi'], lastLo=S['lastLo']))
             elif arm['dir'] != 0:
                 arm['ext'] = min(arm['ext'], l) if arm['dir'] == 1 else max(arm['ext'], h)
         # ---------- track a 15m close beyond the far side of the armed zone, and a close back out on the trade side
@@ -442,9 +435,6 @@ def run(sym, data=None, **over):
             nearOK = (c > arm['zt']) if arm['dir'] == 1 else (c < arm['zb'])
             if p['reclaim'] and arm.get('br') and not arm.get('rc'): why = ''
             if p['nearAlways'] and not nearOK: why = ''
-        if why and arm['dir'] != 0 and p['alertMode']:
-            events.append(dict(kind='setup', t=t, dir=arm['dir'], why=why, entry=c, stop=stp, tp=tgt, risk=abs(c - stp), arm=dict(arm, ret=ret)))
-            arm = dict(dir=0); why = ''
         if why and arm['dir'] != 0:
             pending = dict(dir=arm['dir'], stop=stp, tp=tgt, rk=abs(c - stp), why=why, src=arm['src'], sigT=t, sigClose=c, arm=dict(arm, ret=ret), atr4=A['ATR'] if A else None, trend=tr, dT=S['dTrend'], lastHi=S['lastHi'], lastLo=S['lastLo'], prevHi=S['prevHi'], prevLo=S['prevLo'], w=(loP[-2],loP[-1],loT[-2],loT[-1]) if arm['dir']==1 and len(loP)>1 else ((hiP[-2],hiP[-1],hiT[-2],hiT[-1]) if len(hiP)>1 else None))
             if p['oneUse'] and arm.get('zid'):
@@ -465,7 +455,8 @@ def run(sym, data=None, **over):
         prevA = A['T'] if A is not None else prevA
         prevB = B['T'] if B is not None else prevB
         prevW = Wp['T'] if Wp is not None else prevW
-    return events if p['alertMode'] else trades
+    if p.get('live'): return trades, pending, pos
+    return trades
 
 def summary(tr):
     R = [x['R'] for x in tr]
