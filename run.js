@@ -58,12 +58,26 @@ async function main() {
   const state = fs.existsSync(STATE) ? JSON.parse(fs.readFileSync(STATE, 'utf8')) : {};
   state.sym = state.sym || {};
   if (process.env.SEND_TEST === 'true') await send('✅ Test message from your POI zone alerts. Telegram is set up correctly.');
-  const api = await connect();
+  let api;
+  try { api = await connect(); }
+  catch (e) {
+    // Deriv's server could not be reached even after 3 tries: skip this run quietly (the next run is 5 minutes later).
+    // Only if it stays down for more than 2 hours is a Telegram message sent.
+    if (!state.connDown) state.connDown = now;
+    if (now - state.connDown > 7200 && (!state.lastError || now - state.lastError > 7200)) {
+      await send('❌ POI alerts: Deriv\'s data server has not been reachable for over 2 hours. Alerts resume when it is back.'); state.lastError = now;
+    }
+    fs.writeFileSync(STATE, JSON.stringify(state));
+    console.log('Deriv not reachable, run skipped:', e.message);
+    return;
+  }
+  delete state.connDown;
   const codes = await resolveCodes(api, WATCHLIST); api.close();
   const errors = [], msgs = [], missing = [], loading = []; let ok = 0;
   const queue = WATCHLIST.slice();
   async function worker() {
-    const a = await connect();
+    let a;
+    try { a = await connect(); } catch (e) { errors.push('connection: ' + e.message); return; }
     try {
       while (queue.length) {
         const tv = queue.shift();
