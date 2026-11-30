@@ -1,7 +1,8 @@
 // POI zone alerts for the whole watchlist -> Telegram.
 // Runs every 5 minutes (GitHub Actions, started by cron-job.org). Needs TELEGRAM_TOKEN and TELEGRAM_CHAT_ID.
 'use strict';
-const fs = require('fs'), path = require('path');
+const fs = require('fs'), path = require('path'), os = require('os');
+const { execFileSync } = require('child_process');
 const { connect, resolveCodes, loadSymbol } = require('./data.js');
 const { allZones } = require('./zones.js');
 const { check, ENTRY_TF } = require('./alerts.js');
@@ -44,6 +45,21 @@ function message(tv, e) {
     `Entry ≈ ${px(e.entry)}\nStop ${px(e.stop)}\nTarget ${px(e.tp)}\n` + chk.join('\n') + `\nCheck the chart first:\n${link(tv)}`;
 }
 
+// ENTRY signal from the backtested engine (signals.py = the same code and settings as the backtest)
+const SETUP = { D: { name: 'Daily setup', zone: 'Daily', ent: '1H', sec: 3600 }, '4H': { name: '4H setup', zone: '4H', ent: '15m', sec: 900 } };
+function sigMessage(tv, g) {
+  const n = short(tv), S = SETUP[g.setup], buy = g.dir === 1;
+  const risk = Math.abs(g.entry - g.stop), rr = risk ? Math.abs(g.tp - g.entry) / risk : 0;
+  const how = g.why.startsWith('BOS') ? `closed ${buy ? 'above the last swing high' : 'below the last swing low'} (break of structure)`
+    : `closed beyond the neckline (${buy ? 'W' : 'M'} complete)`;
+  const zone = g.zt != null ? `${S.zone} ${buy ? 'demand' : 'supply'}${g.zfl ? ' (flipped)' : ''} ${px(g.zb)} - ${px(g.zt)}` : `${S.zone} zone`;
+  return `🟢 <b>${n} ${buy ? 'BUY' : 'SELL'} - ${S.name}</b>\n${zone}\n` +
+    `${S.ent} candle ${how} at ${tm(g.sigT + S.sec)}.` + (g.state === 'open' ? ' (signal from an earlier check - price may have moved)' : '') + '\n' +
+    `Entry ≈ ${px(g.entry)}\nStop ${px(g.stop)}\nTarget ${px(g.tp)}\n` +
+    `✅ reward:risk ${rr.toFixed(2)} (1R - 4R)\n✅ ${S.zone} trend` + (g.setup === '4H' ? ' and 4H + 1H EMAs lined up' : ', first touch of the zone') +
+    `\nSame rules as the backtest. Check the chart first:\n${link(tv)}`;
+}
+
 async function send(text) {
   if (process.env.DRY_RUN) { console.log('---- MESSAGE ----\n' + text); return; }
   const r = await fetch(`https://api.telegram.org/bot${process.env.TELEGRAM_TOKEN}/sendMessage`, {
@@ -75,6 +91,7 @@ async function main() {
   const codes = await resolveCodes(api, WATCHLIST); api.close();
   const errors = [], msgs = [], missing = [], loading = []; let ok = 0;
   const queue = WATCHLIST.slice();
+  const engineIn = {};
   async function worker() {
     let a;
     try { a = await connect(); } catch (e) { errors.push('connection: ' + e.message); return; }
@@ -86,7 +103,10 @@ async function main() {
           const bars = await loadSymbol(a, codes[tv], now, tv);
           const zones = allZones(bars).filter(z => ALERT_TFS.includes(z.tf) && (ALERT_FLIPPED || !z.fl));
           const st = state.sym[tv] || (state.sym[tv] = {});
-          if (bars.full) for (const e of check(bars, zones, st, now)) msgs.push(message(tv, e));   // only once the history is complete
+          // zone alerts (approaching / touch / broken). Entry signals come from the backtested engine below.
+          if (bars.full) for (const e of check(bars, zones, st, now)) if (e.type !== 'wm') msgs.push(message(tv, e));   // only once the history is complete
+          if (bars.full && bars.m15full && /^VOLATILITY_/.test(tv))
+            engineIn[tv] = { '15': bars['15m'], '60': bars['1H'], '240': bars['4H'], '1D': bars.D, '1W': bars.W };
           else loading.push(short(tv));
           ok++;
         } catch (e) { errors.push(`${short(tv)}: ${e.message}`); }
@@ -94,6 +114,22 @@ async function main() {
     } finally { a.close(); }
   }
   await Promise.all([worker(), worker()]);
+  // entry signals: the tested Daily and 4H setups (Volatility indices only - that is what was backtested)
+  state.sent = state.sent || {};
+  for (const [k, t] of Object.entries(state.sent)) if (now - t > 7 * 86400) delete state.sent[k];
+  if (Object.keys(engineIn).length) {
+    try {
+      const f = path.join(os.tmpdir(), 'engine_in.json');
+      fs.writeFileSync(f, JSON.stringify({ _now: now, ...engineIn }));
+      const sigs = JSON.parse(execFileSync('python3', [path.join(__dirname, 'signals.py'), f], { maxBuffer: 1 << 24 }).toString());
+      for (const g of sigs) {
+        if (g.error) { errors.push(`${short(g.sym)} ${g.setup}: ${g.error}`); continue; }
+        const k = `${g.sym}|${g.setup}|${g.sigT}`;
+        if (state.sent[k]) continue;
+        state.sent[k] = now; msgs.push(sigMessage(g.sym, g));
+      }
+    } catch (e) { errors.push('engine: ' + e.message.slice(0, 200)); }
+  }
   for (const m of msgs) await send(m);
   // daily "still running" message: the first run after 06:00 Windhoek time
   const day = new Date((now + LOCAL) * 1000).toISOString().slice(0, 10), hour = new Date((now + LOCAL) * 1000).getUTCHours();
