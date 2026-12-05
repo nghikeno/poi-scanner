@@ -62,11 +62,19 @@ function sigMessage(tv, g) {
 
 async function send(text) {
   if (process.env.DRY_RUN) { console.log('---- MESSAGE ----\n' + text); return; }
-  const r = await fetch(`https://api.telegram.org/bot${process.env.TELEGRAM_TOKEN}/sendMessage`, {
-    method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ chat_id: process.env.TELEGRAM_CHAT_ID, text, parse_mode: 'HTML', disable_web_page_preview: true }),
-  });
-  if (!r.ok) console.log('telegram error', r.status, await r.text());
+  // Telegram's connection sometimes drops for a moment: try up to 4 times, never stop the whole run
+  for (let k = 0; k < 4; k++) {
+    try {
+      const r = await fetch(`https://api.telegram.org/bot${process.env.TELEGRAM_TOKEN}/sendMessage`, {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ chat_id: process.env.TELEGRAM_CHAT_ID, text, parse_mode: 'HTML', disable_web_page_preview: true }),
+      });
+      if (r.ok) return;
+      console.log('telegram error', r.status, await r.text());
+      if (r.status < 500 && r.status !== 429) return;
+    } catch (e) { console.log('telegram send failed, try', k + 1, e.cause ? e.cause.code : e.message); }
+    await new Promise(res => setTimeout(res, [3000, 10000, 30000][k] || 0));
+  }
 }
 
 async function main() {
