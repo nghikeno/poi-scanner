@@ -15,7 +15,7 @@ const WATCHLIST = [
 ];
 const STATE = path.join(__dirname, 'state.json');
 const LOCAL = 2 * 3600;                                    // Windhoek time (UTC+2)
-// which zones give APPROACHING / TOUCH / W-M / BROKEN alerts: Weekly, Daily, 4H and 1H (no alerts for 15m zones)
+// which zones give TOUCH alerts: Weekly, Daily, 4H and 1H (no alerts for 15m zones). Approaching / broken alerts are switched off.
 const ALERT_TFS = (process.env.ALERT_TFS || 'W,D,4H,1H').split(',');
 const ALERT_FLIPPED = process.env.ALERT_FLIPPED === 'true';
 
@@ -111,8 +111,8 @@ async function main() {
           const bars = await loadSymbol(a, codes[tv], now, tv);
           const zones = allZones(bars).filter(z => ALERT_TFS.includes(z.tf) && (ALERT_FLIPPED || !z.fl));
           const st = state.sym[tv] || (state.sym[tv] = {});
-          // zone alerts (approaching / touch / broken). Entry signals come from the backtested engine below.
-          if (bars.full) for (const e of check(bars, zones, st, now)) if (e.type !== 'wm') msgs.push(message(tv, e));   // only once the history is complete
+          // zone alerts: only 'touched zone' is sent. Entry signals (trade ready) come from the backtested engine below.
+          if (bars.full) for (const e of check(bars, zones, st, now)) if (e.type === 'touch') msgs.push(message(tv, e));   // only TOUCH alerts (no approaching / broken), once the history is complete
           if (bars.full && bars.m15full && /^VOLATILITY_/.test(tv))
             engineIn[tv] = { '15': bars['15m'], '60': bars['1H'], '240': bars['4H'], '1D': bars.D, '1W': bars.W };
           else loading.push(short(tv));
