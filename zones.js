@@ -171,15 +171,17 @@ function trend(b, n = 2) {
   return hh && hl && br === 1 ? 1 : lh && ll && br === -1 ? -1 : 0;
 }
 
-// all four timeframes, with the indicator's overlap rule (higher timeframe kept, tagged "also 4H")
+// all four timeframes, with the indicator's overlap rule: the SMALLER (lower timeframe) zone is kept and tagged
+// "also 4H" etc.; the bigger higher-timeframe zone that overlaps it is hidden
 const TFS = [['W', { ext: true }], ['D', {}], ['4H', {}], ['1H', {}]];
 function allZones(bars) {        // bars = { W:[], D:[], '4H':[], '1H':[] }
   const zs = [];
   for (const [tf, o] of TFS) for (const z of structureZones(bars[tf] || [], o)) zs.push({ ...z, tf, also: [] });
   const rank = { W: 3, D: 2, '4H': 1, '1H': 0 };
-  for (const z of zs) {
-    const hi = zs.filter(y => rank[y.tf] > rank[z.tf] && y.kind === z.kind && z.top >= y.bot && z.bot <= y.top);
-    if (hi.length) { z.hidden = true; for (const y of hi) if (!y.also.includes(z.tf)) y.also.push(z.tf); }
+  const byRank = zs.slice().sort((a, b) => rank[b.tf] - rank[a.tf]);   // highest timeframe first
+  for (const z of byRank) {
+    const lo = zs.filter(y => rank[y.tf] < rank[z.tf] && y.kind === z.kind && z.top >= y.bot && z.bot <= y.top);
+    if (lo.length) { z.hidden = true; for (const y of lo) for (const t of [z.tf, ...z.also]) if (!y.also.includes(t)) y.also.push(t); }
   }
   return zs.filter(z => !z.hidden);
 }
