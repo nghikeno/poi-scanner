@@ -176,7 +176,11 @@ function trend(b, n = 2) {
 const TFS = [['W', { ext: true }], ['D', {}], ['4H', {}], ['1H', {}]];
 function allZones(bars) {        // bars = { W:[], D:[], '4H':[], '1H':[] }
   const zs = [];
-  for (const [tf, o] of TFS) for (const z of structureZones(bars[tf] || [], o)) zs.push({ ...z, tf, also: [] });
+  const { bosOf } = require('./bos.js');   // zones = the swing that broke structure + the swing to break next (per timeframe)
+  for (const [tf] of TFS) {
+    const r = bosOf(bars[tf] || []);
+    if (r && r.zones) for (const z of [r.zones.sup, r.zones.dem]) if (z) zs.push({ ...z, tf, also: [] });
+  }
   const rank = { W: 3, D: 2, '4H': 1, '1H': 0 };
   const byRank = zs.slice().sort((a, b) => rank[b.tf] - rank[a.tf]);   // highest timeframe first
   for (const z of byRank) {
