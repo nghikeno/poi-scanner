@@ -24,9 +24,9 @@ function bosOf(b) {
     if (L(s) < Math.min(L(s - 1), L(s + 1), L(s + 2))) pl.push(s);   // trough: 1 higher low on the left, 2 on the right
     let up = null, dn = null;
     if (trend === -1 && pH !== null) up = pH;
-    else for (let q = ph.length - 1; q >= 0 && ph[q] > lH; q--) if (up === null || H(ph[q]) > H(up)) up = ph[q];
+    else for (let q = ph.length - 1; q >= 0 && ph[q] >= lH; q--) if (up === null || H(ph[q]) > H(up)) up = ph[q];
     if (trend === 1 && pL !== null) dn = pL;
-    else for (let q = pl.length - 1; q >= 0 && pl[q] > lL; q--) if (dn === null || L(pl[q]) < L(dn)) dn = pl[q];
+    else for (let q = pl.length - 1; q >= 0 && pl[q] >= lL; q--) if (dn === null || L(pl[q]) < L(dn)) dn = pl[q];
     if (up !== null && C(i) > H(up)) {
       let m = up; for (let k = up; k <= i; k++) if (L(k) < L(m)) m = k;
       let poi = null;
