@@ -1,7 +1,7 @@
 // BREAK OF STRUCTURE (BOS) + POINT OF INTEREST (POI) - the same rules as the TradingView indicator and the thefreechart script.
 //  - swing = higher/lower than 2 candles on each side; a BOS = a candle CLOSE beyond the swing's wick
 //  - in a downtrend the level to break upwards is the PROTECTED high: the last swing high before the BOS candle (where
-//    the breaking move started); in an uptrend the protected low. Otherwise the highest swing high (lowest swing low) since the last BOS.
+//    the breaking move started); in an uptrend the protected low. Otherwise the first swing high (low) after the last BOS, until a candle closes beyond it.
 //  - POI = the opposite swing just BEFORE the broken swing, from its wick to the body edge; gone once a candle closes through it
 //  - where POIs of two timeframes overlap, the SMALLER (lower timeframe) one is kept and tagged "also 4H" etc.
 'use strict';
@@ -24,9 +24,9 @@ function bosOf(b) {
     if (L(s) < Math.min(L(s - 2), L(s - 1), L(s + 1), L(s + 2))) pl.push(s);   // trough: 2 higher lows on each side
     let up = null, dn = null;
     if (trend === -1 && pH !== null) up = pH;
-    else for (let q = ph.length - 1; q >= 0 && ph[q] >= lH; q--) if (up === null || H(ph[q]) > H(up)) up = ph[q];
+    else for (let q = ph.length - 1; q >= 0 && ph[q] >= lH; q--) up = ph[q];   // the FIRST swing high after the last BOS (a wick beyond it without a close does not move it)
     if (trend === 1 && pL !== null) dn = pL;
-    else for (let q = pl.length - 1; q >= 0 && pl[q] >= lL; q--) if (dn === null || L(pl[q]) < L(dn)) dn = pl[q];
+    else for (let q = pl.length - 1; q >= 0 && pl[q] >= lL; q--) dn = pl[q];   // the FIRST swing low after the last BOS
     if (up !== null && C(i) > H(up)) {
       let m = up; for (let k = up; k <= i; k++) if (L(k) < L(m)) m = k;
       if (pl.length && pl[pl.length - 1] > up) m = pl[pl.length - 1];   // protect the last swing low before the BOS candle
