@@ -43,10 +43,27 @@ function bosOf(b) {
       pH = m; pL = null; lL = i; trend = -1;
     }
   }
-  if (!last) return { trend: 0, bos: null };
+  if (!last) return { trend: 0, bos: null, zones: { sup: null, dem: null } };
   if (last.poi) for (let k = last.i2 + 1; k < n; k++)
     if ((last.dir === 1 && C(k) < last.poi.bot - 0.25 * a) || (last.dir === -1 && C(k) > last.poi.top + 0.25 * a)) { last.poi = null; break; }
-  return { trend, bos: last };
+  // ZONES of this timeframe = the current structure range: the protected swing (whose move broke structure) and the
+  // swing that has to be broken next (the first swing after the last BOS). Wick to body edge.
+  const bh3 = s => Math.max(bodyHi(Math.max(s - 1, 0)), bodyHi(s), bodyHi(Math.min(s + 1, n - 1)));
+  const bl3 = s => Math.min(bodyLo(Math.max(s - 1, 0)), bodyLo(s), bodyLo(Math.min(s + 1, n - 1)));
+  const zSup = s => ({ kind: -1, top: H(s), bot: Math.min(bh3(s), H(s) - 0.05 * a), t: b[s][0], fl: false });
+  const zDem = s => ({ kind: 1, bot: L(s), top: Math.max(bl3(s), L(s) + 0.05 * a), t: b[s][0], fl: false });
+  const zones = { sup: null, dem: null };
+  if (trend === 1 && pL !== null) {
+    zones.dem = zDem(pL);
+    let u = null; for (let q = ph.length - 1; q >= 0 && ph[q] >= lH; q--) u = ph[q];
+    if (u !== null) zones.sup = zSup(u);
+  }
+  if (trend === -1 && pH !== null) {
+    zones.sup = zSup(pH);
+    let d = null; for (let q = pl.length - 1; q >= 0 && pl[q] >= lL; q--) d = pl[q];
+    if (d !== null) zones.dem = zDem(d);
+  }
+  return { trend, bos: last, zones };
 }
 
 // the POIs of the given timeframes, with the overlap rule (smaller timeframe kept, tagged "also ...")
