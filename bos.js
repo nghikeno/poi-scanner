@@ -1,7 +1,7 @@
 // BREAK OF STRUCTURE (BOS) + POINT OF INTEREST (POI) - the same rules as the TradingView indicator and the thefreechart script.
 //  - swing = higher/lower than 1 candle on the left and 2 on the right; a BOS = a candle CLOSE beyond the swing's wick
-//  - in a downtrend the level to break upwards is the PROTECTED high (highest point between the broken low and the
-//    breaking close); in an uptrend the protected low. Otherwise the highest swing high (lowest swing low) since the last BOS.
+//  - in a downtrend the level to break upwards is the PROTECTED high: the last swing high before the BOS candle (where
+//    the breaking move started); in an uptrend the protected low. Otherwise the highest swing high (lowest swing low) since the last BOS.
 //  - POI = the opposite swing just BEFORE the broken swing, from its wick to the body edge; gone once a candle closes through it
 //  - where POIs of two timeframes overlap, the SMALLER (lower timeframe) one is kept and tagged "also 4H" etc.
 'use strict';
@@ -29,12 +29,14 @@ function bosOf(b) {
     else for (let q = pl.length - 1; q >= 0 && pl[q] >= lL; q--) if (dn === null || L(pl[q]) < L(dn)) dn = pl[q];
     if (up !== null && C(i) > H(up)) {
       let m = up; for (let k = up; k <= i; k++) if (L(k) < L(m)) m = k;
+      if (pl.length && pl[pl.length - 1] > up) m = pl[pl.length - 1];   // protect the last swing low before the BOS candle
       let poi = null;
       for (let q = pl.length - 1; q >= 0; q--) if (pl[q] < up) { const p = pl[q]; poi = { t: b[p][0], bot: L(p), top: Math.max(Math.min(bodyLo(p - 1), bodyLo(p), bodyLo(p + 1)), L(p) + 0.05 * a) }; break; }
       last = { dir: 1, lvl: H(up), t1: b[up][0], t2: b[i][0], i2: i, poi };
       pL = m; pH = null; lH = i; trend = 1;
     } else if (dn !== null && C(i) < L(dn)) {
       let m = dn; for (let k = dn; k <= i; k++) if (H(k) > H(m)) m = k;
+      if (ph.length && ph[ph.length - 1] > dn) m = ph[ph.length - 1];   // protect the last swing high before the BOS candle
       let poi = null;
       for (let q = ph.length - 1; q >= 0; q--) if (ph[q] < dn) { const p = ph[q]; poi = { t: b[p][0], top: H(p), bot: Math.min(Math.max(bodyHi(p - 1), bodyHi(p), bodyHi(p + 1)), H(p) - 0.05 * a) }; break; }
       last = { dir: -1, lvl: L(dn), t1: b[dn][0], t2: b[i][0], i2: i, poi };
