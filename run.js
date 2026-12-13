@@ -3,7 +3,8 @@
 'use strict';
 const fs = require('fs'), path = require('path'), os = require('os');
 const { execFileSync } = require('child_process');
-const { connect, resolveCodes, loadSymbol } = require('./data.js');
+const { connect, candles, resolveCodes, loadSymbol } = require('./data.js');
+const { allPois, poiTouches } = require('./bos.js');
 const { allZones } = require('./zones.js');
 const { check, ENTRY_TF } = require('./alerts.js');
 
@@ -18,6 +19,8 @@ const LOCAL = 2 * 3600;                                    // Windhoek time (UTC
 // which zones give TOUCH alerts: Weekly, Daily, 4H and 1H (no alerts for 15m zones). Approaching / broken alerts are switched off.
 const ALERT_TFS = (process.env.ALERT_TFS || 'W,D,4H,1H').split(',');
 const ALERT_FLIPPED = process.env.ALERT_FLIPPED === 'true';
+// which POIs (point of interest after a break of structure) give TOUCH alerts. Add 5m, 3m or 1m here for lower timeframes.
+const POI_TFS = (process.env.POI_TFS || 'W,D,4H,1H,15m').split(',');
 
 const short = tv => tv.replace(/^VOLATILITY_(\d+)_1S_INDEX$/, 'V$1(1s)').replace(/^VOLATILITY_(\d+)_INDEX$/, 'V$1')
   .replace('STEP_INDEX', 'Step Index').replace('BOOM_500_INDEX', 'Boom 500').replace('XAUUSD', 'Gold');
@@ -28,6 +31,11 @@ const tfName = { W: 'Weekly', D: 'Daily', '4H': '4H', '1H': '1H' };
 function zoneTxt(z) {
   return `${tfName[z.tf]} ${z.kind === 1 ? 'demand' : 'supply'}${z.fl ? ' (flipped)' : ''} ${px(z.bot)} - ${px(z.top)}` +
     (z.also && z.also.length ? ` (also ${z.also.join(', ')})` : '');
+}
+function poiMessage(tv, e) {
+  const p = e.p, nm = { W: 'Weekly', D: 'Daily' }[p.tf] || p.tf;
+  return `🔵 <b>${short(tv)} touched POI</b>\n${nm} POI (${p.kind === 1 ? 'buy' : 'sell'}) ${px(p.bot)} - ${px(p.top)}` +
+    (p.also.length ? ` (also ${p.also.join(', ')})` : '') + `\nAfter a ${nm} break of structure ${p.kind === 1 ? 'up' : 'down'} at ${px(p.bos)}. Price ${px(e.price)}.\n${link(tv)}`;
 }
 const link = tv => `https://www.tradingview.com/chart/?symbol=DERIV%3A${tv}`;
 
@@ -113,6 +121,10 @@ async function main() {
           const st = state.sym[tv] || (state.sym[tv] = {});
           // zone alerts: only 'touched zone' is sent. Entry signals (trade ready) come from the backtested engine below.
           if (bars.full) for (const e of check(bars, zones, st, now)) if (e.type === 'touch') msgs.push(message(tv, e));   // only TOUCH alerts (no approaching / broken), once the history is complete
+          // POI touch alerts (break of structure + point of interest), same rules as the indicator
+          if (POI_TFS.includes('3m')) bars['3m'] = (await candles(a, codes[tv], 180, 1000)).filter(x => x[0] + 180 <= now).sort((x, y) => x[0] - y[0]);
+          if (POI_TFS.includes('1m')) bars['1m'] = (await candles(a, codes[tv], 60, 1000)).filter(x => x[0] + 60 <= now).sort((x, y) => x[0] - y[0]);
+          if (bars.full) for (const e of poiTouches(bars, allPois(bars, POI_TFS), st, now)) msgs.push(poiMessage(tv, e));
           if (bars.full && bars.m15full && /^VOLATILITY_/.test(tv))
             engineIn[tv] = { '15': bars['15m'], '60': bars['1H'], '240': bars['4H'], '1D': bars.D, '1W': bars.W };
           else loading.push(short(tv));
