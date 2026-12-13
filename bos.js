@@ -1,5 +1,5 @@
 // BREAK OF STRUCTURE (BOS) + POINT OF INTEREST (POI) - the same rules as the TradingView indicator and the thefreechart script.
-//  - swing = higher/lower than 2 candles on each side; a BOS = a candle CLOSE beyond the structure swing
+//  - swing = higher/lower than 1 candle on the left and 2 on the right; a BOS = a candle CLOSE beyond the swing's wick
 //  - in a downtrend the level to break upwards is the PROTECTED high (highest point between the broken low and the
 //    breaking close); in an uptrend the protected low. Otherwise the highest swing high (lowest swing low) since the last BOS.
 //  - POI = the opposite swing just BEFORE the broken swing, from its wick to the body edge; gone once a candle closes through it
@@ -20,8 +20,8 @@ function bosOf(b) {
   let trend = 0, pH = null, pL = null, lH = -1, lL = -1, last = null;
   for (let i = 5; i < n; i++) {
     const s = i - 2;
-    if (H(s) > Math.max(H(s - 2), H(s - 1), H(s + 1), H(s + 2))) ph.push(s);
-    if (L(s) < Math.min(L(s - 2), L(s - 1), L(s + 1), L(s + 2))) pl.push(s);
+    if (H(s) > Math.max(H(s - 1), H(s + 1), H(s + 2))) ph.push(s);   // peak: 1 lower high on the left, 2 on the right
+    if (L(s) < Math.min(L(s - 1), L(s + 1), L(s + 2))) pl.push(s);   // trough: 1 higher low on the left, 2 on the right
     let up = null, dn = null;
     if (trend === -1 && pH !== null) up = pH;
     else for (let q = ph.length - 1; q >= 0 && ph[q] > lH; q--) if (up === null || H(ph[q]) > H(up)) up = ph[q];
